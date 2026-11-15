@@ -121,13 +121,11 @@ return {
   },
   {
     'petertriho/nvim-scrollbar',
-    config = function()
-      require('scrollbar').setup {
-        handle = {
-          color = '#403E41',
-        },
-      }
-    end,
+    opts = {
+      handle = {
+        color = '#403E41',
+      },
+    },
   },
   {
     'hedyhli/outline.nvim',

@@ -13,6 +13,9 @@ vim.g.maplocalleader = ' '
 vim.opt.termguicolors = true
 vim.opt.swapfile = false
 
+-- Set the temporary notice to false
+vim.g.scrollbar_v2_notice = false
+
 -- Install package manager
 --    https://github.com/folke/lazy.nvim
 --    `:help lazy.nvim.txt` for more info
