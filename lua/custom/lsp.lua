@@ -25,11 +25,11 @@ for filename in vim.fs.dir(lsp_dir) do
   end
 end
 
-vim.lsp.enable(langs)
+-- Advertise blink.cmp's completion capabilities to every server. Requiring blink here loads it
+-- before any server starts (its own plugin/ hook only runs once blink loads on VeryLazy).
+vim.lsp.config('*', { capabilities = require('blink.cmp').get_lsp_capabilities() })
 
--- blink.cmp supports additional completion capabilities, so broadcast that to servers
-local capabilities = vim.lsp.protocol.make_client_capabilities()
-capabilities = require('blink.cmp').get_lsp_capabilities(capabilities)
+vim.lsp.enable(langs)
 
 -- Ensure the servers above are installed
 require('mason-lspconfig').setup {
