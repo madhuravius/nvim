@@ -1,16 +1,48 @@
--- :Ai [question], :'<,'>Ai [question], :AiToggle
+-- :Ai [question], :'<,'>Ai [question], :AiToggle, :AiProfile [name]
 local M = {}
 
 ---@class ai.Opts
 ---@field cmd string executable to run in the sidebar
 ---@field width number sidebar width as a fraction of the screen (0-1)
+---@field op_vault string
+---@field op_item string 1Password item whose ENV_VAR-named fields are passed to `cmd`
+---@field profile? string MRAI_PROFILE
 M.opts = {
   cmd = 'ai',
   width = 0.4,
+  op_vault = 'Private',
+  op_item = 'AI',
 }
 
 ---@type snacks.win?
 local term
+
+---@type table<string, string>?
+local secrets
+
+---@param cb fun(env: table<string, string>)
+local function load_secrets(cb)
+  if secrets or vim.fn.executable 'op' == 0 then
+    return cb(secrets or {})
+  end
+  local cmd = { 'op', 'item', 'get', M.opts.op_item, '--vault', M.opts.op_vault, '--format', 'json', '--reveal' }
+  vim.system(
+    cmd,
+    { text = true },
+    vim.schedule_wrap(function(r)
+      if r.code ~= 0 then
+        return vim.notify('ai: ' .. r.stderr, vim.log.levels.ERROR)
+      end
+      secrets = {}
+      for _, f in ipairs(vim.json.decode(r.stdout).fields or {}) do
+        if (f.label or ''):match '^[A-Z][A-Z0-9_]*$' and f.value then
+          secrets[f.label] = f.value
+        end
+      end
+      cb(secrets)
+    end)
+  )
+end
 
 local function width()
   return math.floor(vim.o.columns * M.opts.width)
@@ -29,10 +61,18 @@ function M.ask(prompt)
   if prompt and prompt ~= '' then
     table.insert(cmd, prompt)
   end
+  load_secrets(function(env)
+    M.open(cmd, vim.tbl_extend('force', env, { MRAI_PROFILE = M.opts.profile }))
+  end)
+end
+
+---@param cmd string[]
+---@param env table<string, string>
+function M.open(cmd, env)
   local w = width()
   term = Snacks.terminal.open(cmd, {
     cwd = vim.fn.getcwd(),
-    env = { COLUMNS = tostring(w) },
+    env = vim.tbl_extend('force', env, { COLUMNS = tostring(w) }),
     auto_close = false,
     win = {
       position = 'right',
@@ -47,6 +87,49 @@ function M.ask(prompt)
       },
     },
   })
+  vim.api.nvim_create_autocmd('TermClose', {
+    buffer = term.buf,
+    callback = function(ev)
+      vim.schedule(function()
+        M.link_renders(ev.buf)
+      end)
+    end,
+  })
+end
+
+local ns = vim.api.nvim_create_namespace 'ai'
+
+-- the render path is hard-wrapped to the sidebar width; give each piece the full url (OSC 8)
+---@param buf integer
+function M.link_renders(buf)
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return
+  end
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  for i, line in ipairs(lines) do
+    local _, e = line:find 'render:%s*'
+    if e then
+      local url, pieces, row, col = '', {}, i, e + 1
+      while lines[row] and row < i + 10 do
+        local text = lines[row]:sub(col)
+        local stop = text:find '%.html'
+        local piece = (stop and text:sub(1, stop + 4) or text):gsub('%s+$', '')
+        if piece ~= '' then
+          table.insert(pieces, { row - 1, col - 1, col - 1 + #piece })
+        end
+        url = url .. piece
+        if stop then
+          break
+        end
+        row, col = row + 1, 1
+      end
+      if url:match '^file://%S+%.html$' then
+        for _, p in ipairs(pieces) do
+          vim.api.nvim_buf_set_extmark(buf, ns, p[1], p[2], { end_col = p[3], url = url })
+        end
+      end
+    end
+  end
 end
 
 -- the render link wraps in the sidebar, so rejoin lines before matching
@@ -90,6 +173,14 @@ function M.setup(opts)
   end, { nargs = '*', range = true, desc = 'Ask ai in a right sidebar' })
 
   vim.api.nvim_create_user_command('AiToggle', M.toggle, { desc = 'Show/hide the ai sidebar' })
+
+  vim.api.nvim_create_user_command('AiProfile', function(o)
+    M.opts.profile = o.args ~= '' and o.args or nil
+    if term then
+      term:close()
+      term = nil
+    end
+  end, { nargs = '?', desc = 'Set the mrai profile (none: mrai default)' })
 end
 
 return M

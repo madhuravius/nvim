@@ -4,7 +4,7 @@ return {
     virtual = true,
     main = 'ai',
     dependencies = { 'folke/snacks.nvim' },
-    cmd = { 'Ai', 'AiToggle' },
+    cmd = { 'Ai', 'AiToggle', 'AiProfile' },
     keys = {
       { '<leader>a', '<cmd>AiToggle<cr>', desc = 'AI sidebar' },
       { '<leader>a', ':Ai ', mode = 'x', desc = 'Ask AI about selection' },
